@@ -47,12 +47,27 @@ master-sha:
 test: deps
 bin/*: deps
 
-tools:
-	@GOBIN=$$(go env GOPATH)/bin; \
-	curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $$GOBIN v1.62.2
-	go install "github.com/ory/go-acc@latest"
+GOLANGCI_LINT_VERSION := v1.62.2
+GO_ACC_VERSION := v0.2.8
 
-deps: tools proto
+# Dev tools are installed only by the targets that need them, so `make test`
+# does not depend on live downloads of unrelated tooling.
+tools: lint-tools cover-tools
+
+# Download the installer to a file first so a failed download reports its own
+# error instead of failing silently inside a `curl | sh` pipeline.
+lint-tools:
+	@set -e; \
+	GOBIN=$$(go env GOPATH)/bin; \
+	installer=$$(mktemp); \
+	trap 'rm -f "$$installer"' EXIT; \
+	curl -fsSL -o "$$installer" https://raw.githubusercontent.com/golangci/golangci-lint/$(GOLANGCI_LINT_VERSION)/install.sh; \
+	sh "$$installer" -b "$$GOBIN" $(GOLANGCI_LINT_VERSION)
+
+cover-tools:
+	go install "github.com/ory/go-acc@$(GO_ACC_VERSION)"
+
+deps: proto
 	go get ./...
 
 export CGO_ENABLED := 0
@@ -72,10 +87,10 @@ bin/update-agent: test
 test:
 	go test -v $(REPO)/pkg/...
 
-lint:
+lint: lint-tools
 	golangci-lint run --verbose
 
-coverage:
+coverage: cover-tools
 	go-acc ./...
 
 agent-image: bin/update-agent
